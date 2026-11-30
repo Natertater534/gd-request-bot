@@ -1,0 +1,17 @@
+# Your own settings, queue, logins and logs. Never commit these: auth.json and
+# settings.json hold your Twitch / YouTube logins and app secrets.
+data/
+*.log
+
+# Built programs and backups of them
+*.exe
+backup/
+/gdrequestbot
+/gdrb-*
+
+# Editor and OS leftovers
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
