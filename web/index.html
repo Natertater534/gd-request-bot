@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GD Request Bot</title>
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="/assets/icons/rocket-256.png" alt="" width="38" height="38">
+    <span class="brand-name">GD Request <em>Bot</em></span>
+  </div>
+  <div class="status-pills" id="statusPills"></div>
+  <div class="top-toggles" id="topToggles"></div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <a href="#queue" data-tab="queue"><img class="ic" src="/assets/icons/menu.png" alt="">Queue</a>
+  <a href="#history" data-tab="history"><img class="ic" src="/assets/icons/clock.png" alt="">History</a>
+  <a href="#effects" data-tab="effects"><img class="ic" src="/assets/icons/star.png" alt="">Effects</a>
+  <a href="#settings" data-tab="settings"><img class="ic" src="/assets/icons/settings.png" alt="">Settings</a>
+  <a href="#help" data-tab="help"><img class="ic" src="/assets/icons/help.png" alt="">Help &amp; setup</a>
+  <span class="conn" id="conn" title="Connection to the bot app"></span>
+</nav>
+
+<div id="banner"></div>
+
+<main>
+  <section id="view-queue" class="view">
+    <div class="queue-layout">
+      <div class="col-main">
+        <div id="setupCard"></div>
+        <div id="closedCard"></div>
+        <div id="fitCard"></div>
+        <div class="card now" id="nowCard"></div>
+        <div class="card">
+          <div class="card-head">
+            <h2><img class="ic" src="/assets/icons/skip.png" alt="">Up next <span class="count" id="queueCount"></span></h2>
+            <div class="head-actions">
+              <button class="btn ghost sm" id="btnShuffle" title="Shuffle the queue"><img class="ic" src="/assets/icons/dice.png" alt="">Shuffle</button>
+              <button class="btn ghost sm danger-text" id="btnClear" title="Remove every level from the queue"><img class="ic" src="/assets/icons/trash.png" alt="">Clear</button>
+            </div>
+          </div>
+          <form class="add-form" id="addForm" autocomplete="off">
+            <input id="addInput" type="text" placeholder="Add a level: ID or name (skips the limits)" maxlength="80">
+            <button class="btn primary" type="submit"><img class="ic" src="/assets/icons/plus.png" alt="">Add</button>
+          </form>
+          <ol class="queue" id="queueList"></ol>
+        </div>
+      </div>
+      <aside class="col-side">
+        <div class="card" id="sessionCard"></div>
+        <div class="card" id="timersCard"></div>
+        <div class="card">
+          <div class="card-head"><h2><img class="ic" src="/assets/icons/bell.png" alt="">Activity</h2></div>
+          <ul class="feed" id="activityFeed"></ul>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2><img class="ic" src="/assets/icons/chat.png" alt="">Chat</h2><span class="muted small" id="chatHint"></span></div>
+          <ul class="feed chat" id="chatFeed"></ul>
+          <form class="add-form say" id="sayForm" autocomplete="off">
+            <input id="sayInput" type="text" placeholder="Say something as the bot…" maxlength="400">
+            <button class="btn" type="submit">Send</button>
+          </form>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <section id="view-history" class="view" hidden>
+    <div class="card">
+      <div class="card-head">
+        <h2><img class="ic" src="/assets/icons/clock.png" alt="">Played levels</h2>
+        <div class="head-actions"><button class="btn ghost sm danger-text" id="btnClearHistory"><img class="ic" src="/assets/icons/trash.png" alt="">Clear history</button></div>
+      </div>
+      <p class="muted small">Levels you've played, newest first. Levels played in the last few hours can't be requested again (change that in Settings → Requests).</p>
+      <div class="table-wrap"><table class="history" id="historyTable"></table></div>
+    </div>
+  </section>
+
+  <section id="view-effects" class="view" hidden></section>
+
+  <section id="view-settings" class="view" hidden>
+    <form id="settingsForm" autocomplete="off"></form>
+    <div class="savebar" id="saveBar" hidden>
+      <span>You have unsaved changes.</span>
+      <button class="btn ghost" type="button" id="btnDiscard">Discard</button>
+      <button class="btn primary" type="button" id="btnSave"><img class="ic" src="/assets/icons/save.png" alt="">Save changes</button>
+    </div>
+  </section>
+
+  <section id="view-help" class="view" hidden></section>
+</main>
+
+<div class="toasts" id="toasts"></div>
+<div class="menu" id="rowMenu" hidden></div>
+<input type="file" id="soundFile" accept=".mp3,.wav,.ogg,audio/mpeg,audio/wav,audio/ogg" multiple hidden>
+<input type="file" id="faceFile" accept="image/png,image/webp,image/gif,image/jpeg" multiple hidden>
+<script src="/assets/overlay-fx.js"></script>
+<script src="/assets/effects.js"></script>
+<script src="/assets/looks.js"></script>
+<script src="/assets/app.js"></script>
+</body>
+</html>
