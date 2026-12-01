@@ -3,10 +3,15 @@
 package main
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
 )
 
 const nativePlatform = runtime.GOOS
@@ -65,3 +70,36 @@ func (o *otherNative) debug() map[string]any {
 	defer o.mu.Unlock()
 	return map[string]any{"clipboard": o.clipboard, "typed": append([]string(nil), o.typed...)}
 }
+
+// launchDetached starts a program that keeps running after this one stops. (On
+// Windows this opens a console window of its own; here it is only used by tests.)
+func launchDetached(exe string, args []string) error {
+	cmd := exec.Command(exe, args...)
+	cmd.Dir = filepath.Dir(exe)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
+// waitForExit returns once the program with this process id has stopped, or after max.
+func waitForExit(pid int, max time.Duration) {
+	deadline := time.Now().Add(max)
+	for time.Now().Before(deadline) {
+		if syscall.Kill(pid, 0) == syscall.ESRCH {
+			return
+		}
+		// stopped, but whoever started it hasn't asked how it went yet: it keeps its
+		// number until then (Linux says so in /proc)
+		if stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); err == nil {
+			if i := strings.LastIndexByte(string(stat), ')'); i >= 0 && strings.HasPrefix(strings.TrimSpace(string(stat[i+1:])), "Z") {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func quietWindow(*exec.Cmd) {}

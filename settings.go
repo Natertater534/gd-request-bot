@@ -83,6 +83,12 @@ type OverlaySettings struct {
 	DiffNames     bool    `json:"diffNames"` // difficulty name under its icon
 }
 
+// UpdateSettings: how the bot keeps itself up to date (Settings > App).
+type UpdateSettings struct {
+	Check       bool `json:"check"`       // ask GitHub now and then whether a newer version exists
+	AutoAtStart bool `json:"autoAtStart"` // install a newer version when the bot starts, before it reads chat
+}
+
 // overlayStyles are the looks every overlay can wear (Settings > Stream overlay).
 // The first one is the default.
 var overlayStyles = []string{"arcade", "glass", "neon", "blocks"}
@@ -102,6 +108,7 @@ type Settings struct {
 	Hotkeys       HotkeySettings            `json:"hotkeys"`
 	Overlay       OverlaySettings           `json:"overlay"`
 	Effects       EffectsSettings           `json:"effects"`
+	Updates       UpdateSettings            `json:"updates"`
 }
 
 var allDifficultyKeys = []string{"na", "auto", "easy", "normal", "hard", "harder", "insane",
@@ -154,6 +161,7 @@ func defaultSettings() Settings {
 			DiffNames:     true,
 		},
 		Effects: defaultEffects(),
+		Updates: UpdateSettings{Check: true},
 	}
 	for _, c := range commandDefs {
 		s.Commands[c.Name] = &CommandConfig{Enabled: true, Aliases: append([]string(nil), c.Aliases...)}

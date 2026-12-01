@@ -31,6 +31,9 @@ one you roll back to.
   accent color.
 - **Difficulty icons.** The bot draws each difficulty with its own icon set. You can swap in
   your own images, one by one or cut from a sprite sheet.
+- **Updates itself.** When a new version is released here, the dashboard offers it: one click
+  downloads it, restarts the bot and keeps your queue and settings. It never restarts by itself
+  while it is running.
 
 ![The dashboard](docs/dashboard.png)
 
@@ -44,6 +47,9 @@ one you roll back to.
 
 `README.txt` (also on the Releases page) is the short manual. Everything the bot saves goes into
 a `data` folder next to the exe. That folder holds your logins: never send it to anyone.
+
+From then on the bot updates itself: it asks GitHub which release is the newest and offers it
+on the dashboard.
 
 Windows may warn about an unknown publisher the first time, because the exe is not signed.
 
@@ -62,6 +68,13 @@ Everything in `web/` is embedded into the exe, so a change there needs a rebuild
 
 To try it without going live, `go run ./tools/mock` starts fake GD, Twitch and YouTube servers;
 `CLAUDE.md` lists the environment variables that point the bot at them.
+
+## Releasing a new version
+
+Publish a release on GitHub with a tag like `v1.6.1`. Nothing has to be attached:
+`.github/workflows/release.yml` tests the code, builds `GDRequestBot.exe` with that version
+number and attaches it to the release. Every installed bot then offers the update. A tag that
+doesn't look like `v1.2.3` is refused, because the bots wouldn't recognise it.
 
 ## Make it yours
 

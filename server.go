@@ -117,6 +117,9 @@ func NewServer(b *Bot) *Server {
 	s.mux.HandleFunc("POST /api/action", s.handleAction)
 	s.mux.HandleFunc("POST /api/settings", s.handleSettings)
 	s.mux.HandleFunc("POST /api/check-gd", s.handleCheckGD)
+	s.mux.HandleFunc("POST /api/update/check", s.handleUpdateCheck)
+	s.mux.HandleFunc("POST /api/update/install", s.handleUpdateInstall)
+	s.mux.HandleFunc("POST /api/update/dismiss", s.handleUpdateDismiss)
 	s.mux.HandleFunc("GET /auth/twitch/start", s.handleTwitchStart)
 	s.mux.HandleFunc("GET /auth/twitch/callback", s.handleTwitchCallback)
 	s.mux.HandleFunc("POST /api/twitch/logout", func(w http.ResponseWriter, r *http.Request) {
@@ -268,6 +271,8 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case <-r.Context().Done():
+			return
+		case <-s.b.ctx.Done(): // the bot is stopping (or restarting into a new version)
 			return
 		case msg := <-c.ch:
 			if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", msg.event, msg.data); err != nil {
@@ -567,6 +572,10 @@ type settingsReq struct {
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	var req settingsReq
+	// What the page doesn't mention stays as it is. After an update a dashboard that was
+	// left open still runs the old version's page, which has never heard of the newer
+	// settings: saving from it must not switch them all off.
+	req.Settings = s.b.Settings()
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&req); err != nil {
 		writeJSON(w, 400, map[string]any{"ok": false, "message": "Couldn't read the settings: " + err.Error()})
 		return

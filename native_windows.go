@@ -5,6 +5,8 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
@@ -308,4 +310,52 @@ func (w *winNative) ApplyHotkeys(binds map[string]string, cb func(action string)
 		status[k] = v
 	}
 	return status
+}
+
+// launchDetached starts the bot's exe the way a double-click would: in a console
+// window of its own, not tied to this program. (An update uses it to start the new
+// version before this one stops.)
+func launchDetached(exe string, args []string) error {
+	verb, _ := syscall.UTF16PtrFromString("open")
+	file, err := syscall.UTF16PtrFromString(exe)
+	if err != nil {
+		return err
+	}
+	quoted := make([]string, len(args))
+	for i, a := range args {
+		quoted[i] = syscall.EscapeArg(a)
+	}
+	params, err := syscall.UTF16PtrFromString(strings.Join(quoted, " "))
+	if err != nil {
+		return err
+	}
+	dir, err := syscall.UTF16PtrFromString(filepath.Dir(exe))
+	if err != nil {
+		return err
+	}
+	const swShowNormal = 1
+	r, _, _ := pShellExecuteW.Call(0, uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(file)),
+		uintptr(unsafe.Pointer(params)), uintptr(unsafe.Pointer(dir)), swShowNormal)
+	if r <= 32 {
+		return fmt.Errorf("Windows wouldn't start it (code %d)", r)
+	}
+	return nil
+}
+
+// waitForExit returns once the program with this process id has stopped, or after max.
+// The new version uses it after an update: the old one is still running when it starts
+// this one, and saves its queue as it stops.
+func waitForExit(pid int, max time.Duration) {
+	h, err := syscall.OpenProcess(syscall.SYNCHRONIZE, false, uint32(pid))
+	if err != nil {
+		return // gone already
+	}
+	defer syscall.CloseHandle(h)
+	_, _ = syscall.WaitForSingleObject(h, uint32(max/time.Millisecond))
+}
+
+// quietWindow keeps a helper program from flashing a console window.
+func quietWindow(cmd *exec.Cmd) {
+	const createNoWindow = 0x08000000
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 }

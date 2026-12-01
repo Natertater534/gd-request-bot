@@ -478,6 +478,15 @@ details.more summary { cursor: pointer; color: var(--gold); font: 800 13px var(-
 .banner.ok { background: linear-gradient(180deg, rgba(111, 234, 76, .35), rgba(38, 162, 51, .35)), var(--panel); }
 .banner.error { background: linear-gradient(180deg, rgba(255, 122, 134, .4), rgba(207, 36, 64, .4)), var(--panel); }
 .banner button { margin-left: auto; }
+.banner .grow { flex: 1; min-width: 220px; }
+.banner .grow b { font-family: var(--display); }
+.banner > .ic { width: 28px; height: 28px; flex: none; }
+.banner .acts { display: flex; gap: 8px; margin-left: auto; align-items: center; flex-wrap: wrap; }
+.banner .acts button, .banner .acts .btn { margin-left: 0; }
+.banner.update { flex-wrap: wrap; background: linear-gradient(180deg, rgba(95, 214, 255, .30), rgba(40, 120, 220, .30)), var(--panel); animation: barIn .4s cubic-bezier(.2, 1.4, .4, 1); }
+.upd-bar { height: 10px; max-width: 420px; margin-top: 6px; border-radius: 99px; background: var(--inset); border: 2px solid var(--ink); overflow: hidden; }
+.upd-bar i { display: block; height: 100%; background: linear-gradient(180deg, #8ff06a, #38b52e); transition: width .25s; }
+.upd-status { margin-bottom: 8px; line-height: 1.9; }
 
 /* ---------- toasts & menu ---------- */
 .toasts { position: fixed; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 10px; z-index: 50; max-width: min(430px, calc(100vw - 36px)); }

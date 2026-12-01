@@ -186,6 +186,86 @@ function setConn(ok) {
   el.textContent = ok ? (S.snap ? 'v' + S.snap.version : '') : 'Not connected to the bot app. Is it running?';
 }
 
+/* ---------------- new versions ---------------- */
+
+// After an update the bot that answers is a newer program than the one this page came from:
+// load its pages instead of carrying on with the old ones.
+function versionChanged(snap) {
+  if (!snap || !snap.version) return false;
+  if (!S.bootVersion) { S.bootVersion = snap.version; return false; }
+  if (S.bootVersion === snap.version) return false;
+  if (S.dirty) {   // don't throw away what is being typed in Settings
+    if (!S.toldReload) { S.toldReload = true; toast(`The bot is now version ${snap.version}. Save or discard your changes, then reload this page.`, 'info', 12000); }
+    return false;
+  }
+  location.reload();
+  return true;
+}
+
+const updLink = (u, text) => (u.url ? `<a href="${esc(u.url)}" target="_blank" rel="noopener">${text}</a>` : '');
+const updSize = (u) => (u.size ? ` (${(u.size / 1048576).toFixed(1)} MB)` : '');
+
+// The bar under the tabs: a new version is out, an update is on its way, or one just finished.
+function renderUpdate() {
+  const el = $('#updateBar'), u = S.snap && S.snap.update;
+  if (!el || !u) return;
+  let html = '';
+  if (u.state === 'downloading') {
+    // only the numbers change while it downloads: redrawing the whole bar each time would restart its entrance
+    const live = $('#updDown', el);
+    if (live) {
+      $('b', live).textContent = `Downloading version ${u.latest}… ${u.progress}%`;
+      $('i', live).style.width = Math.max(2, u.progress) + '%';
+      return;
+    }
+    html = `<div class="banner update" id="updDown">${ic('arrow-down')}<div class="grow"><b>Downloading version ${esc(u.latest)}… ${u.progress}%</b>
+      <div class="upd-bar"><i style="width:${Math.max(2, u.progress)}%"></i></div></div></div>`;
+  } else if (u.state === 'installing') {
+    html = `<div class="banner update">${ic('settings')}<div class="grow"><b>Putting version ${esc(u.latest)} in place…</b></div></div>`;
+  } else if (u.state === 'restarting') {
+    html = `<div class="banner update">${ic('rebirth')}<div class="grow"><b>Restarting with version ${esc(u.latest)}.</b> This page comes back by itself in a few seconds.</div></div>`;
+  } else if (u.state === 'failed') {
+    html = `<div class="banner error">${ic('warning')}<div class="grow"><b>The update didn't go through.</b> ${esc(u.error)}</div>
+      <div class="acts">${u.available ? '<button class="btn sm" type="button" data-update="install">Try again</button>' : ''}
+      ${u.url ? `<a class="btn sm ghost" href="${esc(u.url)}" target="_blank" rel="noopener">Get it yourself</a>` : ''}
+      <button class="btn sm ghost" type="button" data-update="dismiss">Dismiss</button></div></div>`;
+  } else if (u.updatedFrom) {
+    html = `<div class="banner ok">${ic('checkmark')}<div class="grow"><b>Updated to version ${esc(u.current)}.</b> The one you had (${esc(u.updatedFrom)}) is kept in the bot's backup folder.</div>
+      <div class="acts">${u.latest === u.current && u.url ? `<a class="btn sm ghost" href="${esc(u.url)}" target="_blank" rel="noopener">What's new</a>` : ''}
+      <button class="btn sm ghost" type="button" data-update="dismiss">OK</button></div></div>`;
+  } else if (u.available && storeGet('gdrb-update-later', '') !== u.latest) {
+    html = `<div class="banner update">${ic('arrow-up')}<div class="grow"><b>Version ${esc(u.latest)} is out.</b> You have ${esc(u.current)}. ${updLink(u, "What's new")}</div>
+      <div class="acts"><button class="btn primary sm" type="button" data-update="install">Update now</button>
+      <button class="btn sm ghost" type="button" data-update="later" title="Hide this until the next version. Settings > App still offers it.">Later</button></div></div>`;
+  }
+  if (S.updateHTML !== html) { S.updateHTML = html; el.innerHTML = html; }
+}
+
+// Settings > App: where things stand with updates.
+function updateStatusHTML() {
+  const u = S.snap && S.snap.update;
+  if (!u) return '';
+  const latestPage = 'https://github.com/Natertater534/gd-request-bot/releases/latest';
+  if (!u.supported) return `This copy (version ${esc(u.current)}) can't update itself. New versions are at <a href="${latestPage}" target="_blank" rel="noopener">the download page</a>.`;
+  if (u.state === 'downloading') return `Downloading version ${esc(u.latest)}… ${u.progress}%`;
+  if (u.state === 'installing' || u.state === 'restarting') return `Installing version ${esc(u.latest)}…`;
+  if (u.available) return `<b style="color:var(--gold)">Version ${esc(u.latest)} is out</b>${updSize(u)}. You have ${esc(u.current)}. ${updLink(u, "What's new")}
+    <button class="btn primary sm" type="button" data-update="install" style="margin-left:6px">Update now</button>`;
+  if (u.pending) return `Version ${esc(u.latest)} was just released. Its download isn't ready yet; the bot looks again in a few minutes.`;
+  if (u.checkError) return `<span style="color:var(--bad)">Couldn't look for a new version.</span> ${esc(u.checkError)} You have ${esc(u.current)}.`;
+  if (u.checkedAt) return `<span style="color:var(--good)">You have the newest version</span> (${esc(u.current)}). Looked ${esc(ago(u.checkedAt))}.`;
+  return `You have version ${esc(u.current)}.${S.snap.settings.updates.check ? ' The bot looks for a newer one shortly after it starts.' : ''}`;
+}
+
+async function updateInstall() {
+  const u = S.snap && S.snap.update;
+  if (!u || !u.available) return;
+  const notes = (u.notes || '').trim(), short = notes.length > 400 ? notes.slice(0, 400) + '…' : notes;
+  if (!confirm(`Update to version ${u.latest} now?\n\nThe bot restarts and is back in a few seconds. Your queue, settings and logins stay as they are.${short ? '\n\nWhat\'s new:\n' + short : ''}`)) return;
+  const res = await post('/api/update/install');
+  if (!res.ok) toast(res.message, 'err', 6000);
+}
+
 /* ---------------- queue view ---------------- */
 
 function renderSetup() {
@@ -451,6 +531,8 @@ function updateSettingsStatus() {
     el.className = 'hk-status ' + (v === 'ok' ? 'ok' : v && v !== 'off' ? 'bad' : '');
     el.textContent = v === 'ok' ? 'Active' : v === 'off' || !v ? '' : v;
   });
+  const up = $('#updStatus');
+  if (up) { const h = updateStatusHTML(); if (up.dataset.h !== h) { up.dataset.h = h; up.innerHTML = h; } }
   const lo = $('#twLoginBox');
   if (lo) lo.innerHTML = twitchLoginHTML();
   const yl = $('#ytLoginBox');
@@ -663,6 +745,11 @@ function renderSettings(force) {
     ${fCheck('openBrowser', 'Open this dashboard when the bot starts')}
     ${fNum('port', 'Dashboard port', 'Needs a restart. If you change it, update the Twitch redirect URL and OBS overlay URL too.', 1024, 65535)}
     ${fCheck('allowLan', 'Allow other devices on my network', 'For a 2-PC setup: open the dashboard/overlay using this PC\'s IP address. Needs a restart.')}
+    <div class="field"><div class="label">New versions</div>
+      <div class="help upd-status" id="updStatus"></div>
+      <div><button class="btn sm" type="button" data-update="check">Look now</button></div></div>
+    ${fCheck('updates.check', 'Look for new versions', 'A few times a day the bot asks GitHub whether a newer version is out, and tells you here. Nothing is installed without you.')}
+    ${fCheck('updates.autoAtStart', 'Install new versions when the bot starts', 'It looks before it begins reading chat, so the bot never restarts by itself in the middle of a stream.')}
     <div class="field"><div class="label">Check the GD servers</div>
       <div class="add-form"><input type="text" id="gdCheckInput" placeholder="level ID (default 128)"><button class="btn" type="button" id="btnCheckGD">Look up</button></div>
       <div class="help" id="gdCheckResult">Data folder: <code>${esc(u.dataDir)}</code></div></div>
@@ -766,6 +853,7 @@ function renderHelp() {
         <li><b>Raids or busy streams:</b> set "Levels per person" and "Max queue size", or close requests with <code>${esc(p)}close</code>.</li>
         <li>Everything (settings, queue, logins, logs) lives in <code>${esc(s.urls.dataDir)}</code>. Keep that folder to keep your setup.</li>
         <li>Closing the black bot window stops the bot. The queue is saved and comes back next time.</li>
+        <li><b>New versions:</b> when one is out, a bar at the top of this page offers it. <b>Update now</b> downloads it, restarts the bot and keeps your queue and settings; the version you had goes into the <code>backup</code> folder. The bot never restarts by itself while it is running. <a href="#settings">Settings</a> → App can make it update when it starts, or stop it from looking.</li>
         <li><b>IDs in chat not showing up?</b> Check the switch at the top says <b>Requests open</b>: it stays how you left it, even after a restart. The Activity box on the Queue tab says why each request wasn't added.</li>
       </ul>
     </div>
@@ -782,6 +870,7 @@ function renderAll(forceSettings) {
   renderSetup();
   renderClosed();
   renderFit();
+  renderUpdate();
   renderNow();
   renderSession();
   renderTimers();
@@ -869,6 +958,21 @@ function setupEvents() {
     if (t.closest('#tgOpen')) { await act('open', { value: !S.snap.queue.open }, true); return; }
     if (t.closest('#btnOpenNow')) { await act('open', { value: true }, true); return; }
     if (t.closest('#btnFitOk')) { storeSet('gdrb-fit-ok', t.closest('#btnFitOk').dataset.k); renderFit(); return; }
+    const upd = t.closest('[data-update]');
+    if (upd) {
+      const k = upd.dataset.update;
+      if (k === 'install') await updateInstall();
+      else if (k === 'later') { storeSet('gdrb-update-later', S.snap.update.latest || ''); renderUpdate(); }
+      else if (k === 'dismiss') await post('/api/update/dismiss');
+      else if (k === 'check') {
+        upd.disabled = true;
+        const res = await post('/api/update/check');
+        upd.disabled = false;
+        toast(res.message, res.ok ? 'ok' : 'err', 6000);
+        if (res.update) { S.snap.update = res.update; storeSet('gdrb-update-later', ''); renderUpdate(); updateSettingsStatus(); }
+      }
+      return;
+    }
     if (t.closest('#tgRandom')) { await act('random', { value: !S.snap.queue.random }, true); return; }
     if (t.closest('#tgSilent')) { await act('silent', { value: !S.snap.queue.silent }, true); return; }
     if (t.closest('#tgTheme')) {
@@ -1110,7 +1214,11 @@ function connect() {
   const es = new EventSource('/api/events');
   es.onopen = () => { setConn(true); };
   es.onerror = () => { setConn(false); };
-  es.addEventListener('state', (e) => { S.snap = JSON.parse(e.data); renderAll(); });
+  es.addEventListener('state', (e) => {
+    const snap = JSON.parse(e.data);
+    if (versionChanged(snap)) return;
+    S.snap = snap; renderAll();
+  });
   es.addEventListener('activity', (e) => {
     S.activity.push(JSON.parse(e.data));
     if (S.activity.length > 200) S.activity.shift();
@@ -1136,6 +1244,7 @@ async function boot() {
   try {
     const j = await fetch('/api/state').then((r) => r.json());
     S.snap = j.snapshot; S.activity = j.activity || []; S.chat = j.chat || [];
+    versionChanged(S.snap);   // remembers which version this page belongs to
     S.connected = true;
     renderAll(); renderActivity(); renderChat();
     showTab(S.tab);

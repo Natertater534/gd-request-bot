@@ -161,8 +161,14 @@ const GDFX = (() => {
   // the older event stream.
   function live(opts) {
     const query = opts.overlay ? '?overlay=1' : '';
-    let everOpen = false, fails = 0;
+    let everOpen = false, fails = 0, born = '';
     const emit = (event, data) => {
+      // After an update the bot that answers is a newer program than the one this page came from:
+      // load its page instead of carrying on with the old one. (OBS never reloads a Browser Source by itself.)
+      if (event === 'state' && data && data.version) {
+        if (!born) born = data.version;
+        else if (born !== data.version) { location.reload(); return; }
+      }
       const h = opts.on[event];
       if (h) { try { h(data); } catch (e) { console.error(e); } }
     };

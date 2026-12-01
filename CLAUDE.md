@@ -36,6 +36,7 @@ Explain things in plain words; they may not be a programmer.
 | effects.go | the Effects page: a pop and a sound per moment, the sound library, overlay size reports |
 | faces.go | difficulty icons: the built-in set, or the streamer's images in `data/faces` |
 | server.go, server_fx.go | the web server: dashboard API, live updates (server-sent events), overlays, uploads |
+| update.go | updating itself from this repository's GitHub releases: look, download, check, swap the exe, restart |
 | gd.go | GD server lookups (level info, song, difficulty) |
 | twitch.go, twitch_auth.go | Twitch IRC chat; optional login so the bot can reply |
 | youtube.go, youtube_api.go | YouTube chat reading; optional replies with the streamer's own Google app |
@@ -48,7 +49,8 @@ Explain things in plain words; they may not be a programmer.
 | web/assets/overlay-fx.js | shared by every overlay and the Effects tab: easing, the pop, sounds, size reports |
 | web/assets/sfx/, tools/sfx/ | the built-in sounds, and the script that makes them |
 | web/assets/difficulty/, tools/icons/ | the built-in difficulty icons, and the script that draws them |
-| tools/mock/ | fake GD/Twitch/YouTube servers for testing offline |
+| tools/mock/ | fake GD/Twitch/YouTube servers and fake GitHub releases, for testing offline |
+| .github/workflows/release.yml | builds the exe when a release is published and attaches it |
 
 ## How the live parts fit together
 
@@ -64,6 +66,37 @@ Explain things in plain words; they may not be a programmer.
   what stops other websites from driving the bot through the streamer's browser.
 - OBS 30 still ships Chromium 103: no `color-mix()`, no `:has()`, no `linear()` easing in
   overlay pages. Colors go through `rgba(var(--accent-rgb), .5)`, easing is done in JS.
+- Pages outlive the program that served them: after an update the dashboard and the OBS
+  overlays are still the old version's pages. They reload themselves when the snapshot's
+  `version` changes (`versionChanged` in app.js, `live` in overlay-fx.js), and a save from an
+  old Settings page only changes the settings that page knows (`handleSettings`).
+
+## Updates and releases
+
+- Installed bots ask `api.github.com/repos/Natertater534/gd-request-bot/releases/latest` a few
+  times a day. A release newer than `version` that carries `GDRequestBot.exe` is offered on the
+  dashboard. Installing downloads it next to the running exe, checks it against the checksum
+  GitHub publishes, runs it with `--version`, moves the running exe to `backup\` and starts the
+  new one with `--after-update <old version> --wait-for <its process id>`. Until the swap
+  nothing has changed.
+- The old program keeps running for a moment after it has started the new one, and saves its
+  queue as it stops. So the new one waits until the old one is gone (`waitForExit`) before it
+  reads the `data` folder or takes the port and the hotkeys. Keep that order: without it,
+  whatever happens in the old program's last moments is lost.
+- Never make the bot restart by itself while it runs. The only automatic install is the
+  "when the bot starts" switch, before chat is read.
+- Downloads are only followed to github.com and `*.githubusercontent.com`, over https. Keep it
+  that way, and keep the checksum check: this code runs a downloaded program.
+- Releasing: publish a GitHub release tagged `vX.Y.Z`. The workflow builds the exe with that
+  version (`-X main.version=`) and attaches it. `version` in main.go is only what a hand-made
+  build calls itself; set it to the release you are about to publish.
+- A version like `1.7.0-rc1` counts as older than `1.7.0`, so a test build updates to the real
+  release. GitHub's "pre-release" checkbox keeps a release away from everyone's bot.
+- Testing it offline: `go run ./tools/mock -release <folder>` (the folder holds
+  `GDRequestBot.exe` and `version.txt`), and start the bot with
+  `GDRB_UPDATE_API=http://127.0.0.1:9100/github`. `GDRB_NO_UPDATE=1` switches updating off.
+  `update_test.go` has a test that swaps a running program for real; the release workflow
+  runs it on Windows.
 
 ## Build
 
@@ -72,6 +105,8 @@ Explain things in plain words; they may not be a programmer.
 3. Keep a copy of the working exe before replacing it (for example `backup\GDRequestBot-before.exe`).
 4. From this folder: `go build -trimpath -ldflags "-s -w" -o GDRequestBot.exe .`
    (`rsrc_windows_amd64.syso` adds the icon automatically. The version is `version` in main.go.)
+   A build made by hand that has the same version as the newest release won't be offered an
+   update; one with a lower version will, and the update replaces it.
 5. Start the new exe and look at the dashboard and any overlay you changed in a browser.
 
 ## Test

@@ -1,4 +1,4 @@
-GD Request Bot 1.5
+GD Request Bot 1.6
 ==================
 
 START
@@ -104,9 +104,24 @@ YOUR STUFF
   and never send that folder to anyone: it holds your logins.
   To stop the bot, close the black window. The queue is saved.
 
-UPDATING
-  Close the bot, replace GDRequestBot.exe with the new one, start it again.
-  Your data folder carries over.
+UPDATING (new in 1.6: the bot does it)
+  The bot looks for new versions by itself. When one is out, a bar at the top
+  of the dashboard says so: click "Update now" and it downloads the new
+  version, restarts and carries on with your queue, settings and logins.
+  The dashboard and your OBS overlays find the new bot by themselves.
+  - It never restarts by itself while it is running. You click, or you turn
+    on "Install new versions when the bot starts" in Settings > App, which
+    updates before the bot begins reading chat.
+  - The version you had is kept in the "backup" folder next to the exe (the
+    last three). To go back: close the bot, copy that file over
+    GDRequestBot.exe.
+  - "Look for new versions" in Settings > App turns the looking off. The bot
+    only ever asks GitHub which version is the newest; nothing about you or
+    your stream is sent.
+  - By hand, if you ever need to: close the bot, replace GDRequestBot.exe with
+    the one from https://github.com/Natertater534/gd-request-bot/releases/latest
+    and start it again. Your data folder carries over.
+  Coming from 1.5 or older, that one download by hand is needed once more.
   The heart rate overlay from 1.4 is gone. If OBS still has a source for
   /overlay/heart it now shows nothing; you can delete it.
 

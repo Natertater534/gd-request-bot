@@ -16,7 +16,10 @@ import (
 	"time"
 )
 
-var version = "1.5.0"
+// version is this build's version. A release build gets it from the release's tag
+// (-ldflags "-X main.version=..." in .github/workflows/release.yml), so the number
+// here only matters for builds made by hand: keep it at the newest release.
+var version = "1.6.0"
 
 var (
 	logMu   sync.Mutex
@@ -105,6 +108,40 @@ func alreadyRunning(port int) bool {
 }
 
 func main() {
+	// "--version" is how an update makes sure a freshly downloaded exe starts on this
+	// PC before it replaces the one that works, so it must not touch anything.
+	// "--after-update <old version> --wait-for <its process id>" is how the new exe is
+	// started by the old one.
+	updatedFrom, atStart, oldPid := "", false, 0
+	for i := 1; i < len(os.Args); i++ {
+		switch os.Args[i] {
+		case "--version", "-version":
+			fmt.Println(version)
+			return
+		case "--after-update":
+			if i+1 < len(os.Args) {
+				i++
+				updatedFrom = os.Args[i]
+			}
+		case "--wait-for":
+			if i+1 < len(os.Args) {
+				i++
+				oldPid, _ = strconv.Atoi(os.Args[i])
+			}
+		case "--at-start":
+			atStart = true
+		}
+	}
+
+	// The version that started this one is still running: it saves its queue as it
+	// stops, and it holds the port and the keyboard shortcuts until it is gone. Nothing
+	// is read or taken before that. (It stops within a second, four at the most; if it
+	// somehow doesn't, this one carries on and finds the port taken.)
+	if updatedFrom != "" && oldPid > 0 {
+		fmt.Printf("GD Request Bot %s: waiting for the old version to close...\n", version)
+		waitForExit(oldPid, 10*time.Second)
+	}
+
 	dataDir := resolveDataDir()
 	openLogFile(dataDir)
 
@@ -112,12 +149,25 @@ func main() {
 	defer stop()
 
 	b, _ := NewBot(ctx, dataDir, version)
+	b.upd.quit = stop
 	b.native.SetConsoleTitle("GD Request Bot")
 	set := b.Settings()
 	dash := fmt.Sprintf("http://localhost:%d", set.Port)
-	noBrowser := os.Getenv("GDRB_NO_BROWSER") != ""
+	// after an update from the dashboard, that dashboard is still open and finds the new bot by itself
+	noBrowser := os.Getenv("GDRB_NO_BROWSER") != "" || (updatedFrom != "" && !atStart)
+
+	// "Install new versions when the bot starts": before the dashboard is up and chat is read
+	if updatedFrom == "" && b.upd.atStart(ctx) {
+		time.Sleep(300 * time.Millisecond)
+		return
+	}
 
 	lns, err := listen(set)
+	// right after an update the program that started this one is still letting go of the port
+	for tries := 0; err != nil && updatedFrom != "" && !atStart && isAddrInUse(err) && tries < 100; tries++ {
+		time.Sleep(200 * time.Millisecond)
+		lns, err = listen(set)
+	}
 	if err != nil {
 		if alreadyRunning(set.Port) {
 			fmt.Println("GD Request Bot is already running, opening the dashboard instead.")
@@ -151,6 +201,9 @@ func main() {
 	fmt.Println(strings.Repeat("=", 64))
 	if set.Twitch.Channel == "" && set.YouTube.Channel == "" {
 		logLine("info", "", "First run: add your Twitch and/or YouTube channel in the dashboard.")
+	}
+	if updatedFrom != "" {
+		b.upd.afterUpdate(updatedFrom)
 	}
 	if set.OpenBrowser && !noBrowser {
 		go func() {

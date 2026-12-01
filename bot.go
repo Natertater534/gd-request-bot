@@ -47,6 +47,7 @@ type Bot struct {
 	ytSend *YouTubeSender
 	hub    *Hub
 	native Native
+	upd    *Updater
 
 	actMu    sync.Mutex
 	activity []Activity
@@ -132,6 +133,7 @@ func NewBot(ctx context.Context, dataDir, version string) (*Bot, error) {
 	b.twitch = NewTwitchClient(b)
 	b.yt = NewYouTubeReader(b)
 	b.ytSend = NewYouTubeSender(b)
+	b.upd = newUpdater(b)
 	// save once so the file exists with every option spelled out
 	_ = saveJSONAtomic(filepath.Join(dataDir, "settings.json"), set)
 	return b, nil
@@ -142,6 +144,7 @@ func (b *Bot) Start() {
 	go b.yt.Run(b.ctx)
 	go b.ytSend.Run(b.ctx)
 	go b.runTimers(b.ctx)
+	go b.upd.run(b.ctx)
 	b.applyHotkeys()
 	b.startupNotes()
 }
@@ -216,6 +219,9 @@ func (b *Bot) UpdateSettings(fn func(s *Settings)) error {
 	}
 	if old.Hotkeys != next.Hotkeys {
 		b.applyHotkeys()
+	}
+	if next.Updates.Check && !old.Updates.Check {
+		b.upd.poke() // "look for new versions" was just switched on: look now
 	}
 	b.stateChanged()
 	return err
@@ -786,6 +792,7 @@ type Snapshot struct {
 	Timers   Timers                 `json:"timers"`
 	Faces    FacesInfo              `json:"faces"`
 	Overlays map[string]OverlayInfo `json:"overlays"`
+	Update   UpdateInfo             `json:"update"`
 	Meta     SnapshotMeta           `json:"meta"`
 }
 
@@ -853,6 +860,7 @@ func (b *Bot) snapshot() Snapshot {
 		Timers:   b.timers.Get(),
 		Faces:    b.facesInfo(),
 		Overlays: b.overlays.list(),
+		Update:   b.upd.Info(),
 		Meta: SnapshotMeta{
 			Styles: overlayStyles, FXMoments: fxMoments, FXEases: fxEases,
 			Sounds: builtinSounds(), CustomSounds: b.customSounds(),

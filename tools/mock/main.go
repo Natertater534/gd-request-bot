@@ -1,14 +1,19 @@
-// Command mock fakes the GD servers, Twitch IRC + OAuth, YouTube live chat and
-// Google OAuth/YouTube API so the bot can be tested end to end offline.
+// Command mock fakes the GD servers, Twitch IRC + OAuth, YouTube live chat,
+// Google OAuth/YouTube API and the bot's GitHub releases, so the bot can be
+// tested end to end offline.
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +41,8 @@ type state struct {
 	twTokens map[string]bool
 	gdHits   int
 	ytPolls  int
+	ghMode   string // ok | noexe | badsum | slow | down | trickle
+	ghHits   int
 }
 
 type ircConn struct {
@@ -50,8 +57,94 @@ var up = websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true 
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:9100", "listen address")
+	release := flag.String("release", "", "folder with GDRequestBot.exe and version.txt: served as the bot's newest GitHub release")
 	flag.Parse()
 	mux := http.NewServeMux()
+
+	// ---- GitHub releases, for the bot's self-update ----
+	// Start the bot with GDRB_UPDATE_API=http://<addr>/github. version.txt holds the
+	// version on its first line and the release notes after it; both files are read
+	// again on every request, so a "release" can be published while the bot runs.
+	// /ctl/github?mode=noexe|badsum|slow|down|trickle|ok makes it misbehave.
+	mux.HandleFunc("/github/repos/", func(w http.ResponseWriter, r *http.Request) {
+		st.mu.Lock()
+		mode := st.ghMode
+		st.ghHits++
+		st.mu.Unlock()
+		if !strings.HasSuffix(r.URL.Path, "/releases/latest") {
+			http.NotFound(w, r)
+			return
+		}
+		switch mode {
+		case "slow":
+			w.WriteHeader(403)
+			fmt.Fprint(w, `{"message":"API rate limit exceeded"}`)
+			return
+		case "down":
+			w.WriteHeader(500)
+			return
+		}
+		raw, err := os.ReadFile(filepath.Join(*release, "version.txt"))
+		if *release == "" || err != nil {
+			w.WriteHeader(404)
+			fmt.Fprint(w, `{"message":"Not Found","status":"404"}`)
+			return
+		}
+		ver, notes, _ := strings.Cut(strings.TrimSpace(string(raw)), "\n")
+		ver = strings.TrimPrefix(strings.TrimSpace(ver), "v")
+		assets := []map[string]any{}
+		if exe, err := os.ReadFile(filepath.Join(*release, "GDRequestBot.exe")); err == nil && mode != "noexe" {
+			sum := sha256.Sum256(exe)
+			digest := hex.EncodeToString(sum[:])
+			if mode == "badsum" {
+				digest = strings.Repeat("0", 64)
+			}
+			assets = append(assets, map[string]any{"name": "GDRequestBot.exe", "state": "uploaded", "size": len(exe), "digest": "sha256:" + digest,
+				"content_type": "application/x-msdownload", "browser_download_url": "http://" + r.Host + "/github/dl/v" + ver + "/GDRequestBot.exe"})
+		}
+		json.NewEncoder(w).Encode(map[string]any{"tag_name": "v" + ver, "name": "v" + ver, "draft": false, "prerelease": false,
+			"html_url": "https://github.com/Natertater534/gd-request-bot/releases/tag/v" + ver, "body": strings.TrimSpace(notes), "assets": assets})
+	})
+	mux.HandleFunc("/github/dl/", func(w http.ResponseWriter, r *http.Request) {
+		if *release == "" {
+			http.NotFound(w, r)
+			return
+		}
+		st.mu.Lock()
+		mode := st.ghMode
+		st.mu.Unlock()
+		if mode == "trickle" { // a slow connection: about 10 seconds for the exe
+			b, err := os.ReadFile(filepath.Join(*release, filepath.Base(r.URL.Path)))
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Length", fmt.Sprint(len(b)))
+			step := len(b)/100 + 1
+			for len(b) > 0 {
+				n := min(step, len(b))
+				if _, err := w.Write(b[:n]); err != nil {
+					return
+				}
+				if f, ok := w.(http.Flusher); ok {
+					f.Flush()
+				}
+				b = b[n:]
+				time.Sleep(100 * time.Millisecond)
+			}
+			return
+		}
+		http.ServeFile(w, r, filepath.Join(*release, filepath.Base(r.URL.Path)))
+	})
+	mux.HandleFunc("/ctl/github", func(w http.ResponseWriter, r *http.Request) {
+		st.mu.Lock()
+		if m := r.URL.Query().Get("mode"); m != "" {
+			st.ghMode = m
+		}
+		mode, hits := st.ghMode, st.ghHits
+		st.mu.Unlock()
+		json.NewEncoder(w).Encode(map[string]any{"mode": mode, "hits": hits})
+	})
 
 	// ---- GD ----
 	mux.HandleFunc("/gd/getGJLevels21.php", func(w http.ResponseWriter, r *http.Request) {
