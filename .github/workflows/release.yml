@@ -1,0 +1,118 @@
+# Publishing a release on GitHub is all it takes to ship a new version of the bot:
+# this tests the code, builds GDRequestBot.exe from the release's tag and attaches it
+# to the release. Every installed bot looks at the newest release and offers to
+# update itself as soon as the exe is there (see update.go).
+#
+# The version is the tag: a release tagged v1.6.1 makes an exe that says 1.6.1.
+# To build a release again (after a failed run, say): Actions > Release > Run workflow.
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of the release to build again, like v1.6.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  GOTOOLCHAIN: auto
+
+jobs:
+  build:
+    name: Build the exe and attach it
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: The version is the tag
+        id: v
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The tag has to look like v1.6.0, and this one is '$TAG'. Installed bots only take releases named like that as updates."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          go version
+
+      - name: Test
+        shell: bash
+        run: go test ./...
+
+      # The icon and the numbers Windows shows under Properties > Details. If this step
+      # fails the build goes on with the ones already in the repository.
+      - name: Stamp the version into the exe's properties
+        continue-on-error: true
+        shell: bash
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon winres/icon.png --manifest cli \
+            --product-version "$VERSION.0" --file-version "$VERSION.0" \
+            --file-description "GD Request Bot - level requests for Twitch and YouTube" \
+            --product-name "GD Request Bot" --copyright "Nater" --original-filename "GDRequestBot.exe" --out rsrc
+
+      - name: Build the Windows program
+        shell: bash
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          set -euo pipefail
+          FLAGS="-s -w -X main.version=$VERSION"
+          # The same build for this machine, to ask it what it calls itself: an installed
+          # bot refuses a download whose --version isn't the version of the release.
+          go build -trimpath -buildvcs=false -ldflags "$FLAGS" -o "$RUNNER_TEMP/selfcheck" .
+          SAYS="$("$RUNNER_TEMP/selfcheck" --version)"
+          if [ "$SAYS" != "$VERSION" ]; then
+            echo "::error::This build calls itself '$SAYS', not '$VERSION', so bots would refuse it as an update. Is 'version' in main.go still a plain string variable?"
+            exit 1
+          fi
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "$FLAGS" -o GDRequestBot.exe .
+          ls -l GDRequestBot.exe
+          echo "::notice title=Built version $VERSION::GDRequestBot.exe sha256 $(sha256sum GDRequestBot.exe | cut -d' ' -f1)"
+
+      - name: Attach it to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$TAG" GDRequestBot.exe README.txt --clobber
+
+  # An update moves the running exe out of the way, starts the new one in its own
+  # window and waits for the old one to close. That only means something on Windows,
+  # so the tests that do it for real run here too. This job doesn't hold up the
+  # release: look at it when the updater changed.
+  windows:
+    name: Update tests on Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Swap a running program for a new one, the way an update does
+        shell: bash
+        run: |
+          set -o pipefail
+          go version
+          if go test -count=1 -v -run 'Update|Version' . 2>&1 | tee update-tests.log; then
+            exit 0
+          fi
+          # the lines that say what failed, where they can be read without opening the log
+          WHY="$(grep -E '^[[:space:]]*(--- FAIL|FAIL|panic:|[A-Za-z0-9_]+_test\.go:[0-9]+:)' update-tests.log | head -n 25 | tr -d '\r' | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          echo "::error title=Update tests failed on Windows::${WHY:-see the log of this step}"
+          exit 1
